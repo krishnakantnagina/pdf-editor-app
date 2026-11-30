@@ -482,18 +482,83 @@ function drawOverlay(id) {
 }
 
 // ---------- pointer interaction ----------
+
+// Cancel whatever single-finger gesture is in progress on a page, the same way
+// a pointercancel would: keep an annotation that was already moved or drawn,
+// drop a live one. Used when a second finger starts a pinch.
+function cancelGesture(id) {
+  if (drag && (!id || drag.id === id)) { if (drag.moved) afterAnnotChange(drag.id); drag = null; }
+  if (S.live) { const pid = S.live.pageId; S.live = null; drawOverlay(pid); }
+}
+
 const DRAW_TOOLS = new Set(['pen', 'highlight', 'shape', 'whiteout', 'redact']);
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 let drag = null;
+
+// ---------- pinch to zoom ----------
+// A two-finger touch on the editor scroller changes the zoom level. The first
+// finger still starts a normal gesture (a tap, a drag, a stroke); the moment a
+// second finger lands, that gesture is cancelled the way pointercancel cancels
+// it, and the pinch takes over. The viewer is rebuilt once, on release.
+const pinch = { on: false, dist: 0, zoom: 1 };
+
+function pinchSpan(t) {
+  return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+}
+
+function endPinch() {
+  if (!pinch.on) return;
+  pinch.on = false;
+  for (const v of views.values()) v.el.style.transform = '';
+  // Only rebuild when the zoom really moved.
+  if (Math.abs(S.zoom - pinch.zoom) > 0.001) buildViewer();
+}
+
+function pinchStart(e) {
+  if (e.touches.length !== 2 || pinch.on) return;
+  const scroller = $('#viewEdit');
+  if (!scroller || !scroller.contains(e.target)) return;
+  pinch.on = true;
+  pinch.dist = pinchSpan(e.touches);
+  pinch.zoom = S.zoom;
+  // A second finger lands: drop whatever the first one started, exactly as
+  // pointercancel does, so a half-drawn stroke or a half-moved annotation is
+  // not left behind.
+  cancelGesture(drag ? drag.id : null);
+}
+
+function pinchMove(e) {
+  if (!pinch.on || e.touches.length < 2) return;
+  e.preventDefault(); // keep the browser from zooming the page itself
+  const d = pinchSpan(e.touches);
+  if (pinch.dist > 0 && d > 0) {
+    const raw = clamp((pinch.zoom * d) / pinch.dist, ZOOMS[0], ZOOMS[ZOOMS.length - 1]);
+    // Show the live value, but settle on the nearest step, so the + and −
+    // buttons step from a real neighbour instead of from an arbitrary ratio.
+    S.zoom = ZOOMS.reduce((best, z) => (Math.abs(z - raw) < Math.abs(best - raw) ? z : best), ZOOMS[0]);
+    // Scale what is already painted for live feedback instead of re-rendering
+    // every page on every move; buildViewer on release re-renders properly.
+    const k = S.zoom / pinch.zoom;
+    for (const v of views.values()) v.el.style.transform = `scale(${k})`;
+    $('#zoomLabel').textContent = Math.round(S.zoom * 100) + '%';
+  }
+}
+
+function attachPinch() {
+  const scroller = $('#viewEdit');
+  if (!scroller) return;
+  scroller.addEventListener('touchstart', pinchStart, { passive: true });
+  scroller.addEventListener('touchmove', pinchMove, { passive: false });
+  scroller.addEventListener('touchend', endPinch);
+  scroller.addEventListener('touchcancel', endPinch);
+}
 
 function attachPointer(v) {
   const id = v.id;
   v.ov.addEventListener('pointerdown', (e) => onDown(e, id));
   v.ov.addEventListener('pointermove', (e) => onMove(e, id));
   v.ov.addEventListener('pointerup', (e) => onUp(e, id));
-  v.ov.addEventListener('pointercancel', () => {
-    if (drag && drag.id === id) { if (drag.moved) afterAnnotChange(id); drag = null; }
-    if (S.live) { S.live = null; drawOverlay(id); }
-  });
+  v.ov.addEventListener('pointercancel', () => { cancelGesture(id); });
 }
 
 function evPt(e, id) {
@@ -1613,7 +1678,6 @@ function init() {
   $('#homeImages').onclick = () => pickImages(0);
   $('#homeBlank').onclick = newBlankDoc;
 
-  const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
   const zoomBy = (d) => {
     const i = ZOOMS.findIndex((z) => z >= S.zoom - 0.001);
     S.zoom = ZOOMS[clamp(i + d, 0, ZOOMS.length - 1)];
@@ -1621,6 +1685,7 @@ function init() {
   };
   $('#zoomIn').onclick = () => zoomBy(1);
   $('#zoomOut').onclick = () => zoomBy(-1);
+  attachPinch();
 
   $('#filePdf').addEventListener('change', async (e) => {
     const files = [...e.target.files]; e.target.value = '';

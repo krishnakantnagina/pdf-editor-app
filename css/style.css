@@ -86,8 +86,12 @@ body.editing main { bottom: calc(var(--tabs) + var(--tb) + var(--safe-b)); }
   box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 6px 18px rgba(40,30,10,.10);
 }
 .page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.page .overlay { touch-action: pan-x pan-y pinch-zoom; }
+.page .overlay { touch-action: pan-x pan-y; }
 .viewer.drawing .overlay, .page.has-sel .overlay { touch-action: none; }
+/* One-finger scrolling stays with the browser; a two-finger pinch is left to
+   the editor (see attachPinch), which changes the page zoom instead of the
+   browser zooming the whole page. */
+#viewEdit { touch-action: pan-x pan-y; }
 .page-num { position: absolute; left: 0; bottom: -15px; font-size: 11px; color: var(--ink-2); }
 .page-empty { padding: 60px 20px; text-align: center; color: var(--ink-2); }
 
