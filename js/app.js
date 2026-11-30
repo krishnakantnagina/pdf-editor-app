@@ -1228,9 +1228,12 @@ function openSplit() {
           c();
           await busy('Splitting…', async (set) => {
             const files = [];
+            // One cache for the whole run: each source PDF is parsed once and
+            // each image decoded once, however many files come out.
+            const cache = new Map();
             for (let i = 0; i < groups.length; i++) {
               set(`Creating file ${i + 1} of ${groups.length}…`);
-              const bytes = await buildPdf(stateFor(), { pages: groups[i].map((j) => S.pages[j]) });
+              const bytes = await buildPdf(stateFor(), { pages: groups[i].map((j) => S.pages[j]), cache });
               const g = groups[i];
               files.push({ name: `${baseName()}_${g[0] + 1}${g.length > 1 ? '-' + (g[g.length - 1] + 1) : ''}.pdf`, data: bytes });
             }
