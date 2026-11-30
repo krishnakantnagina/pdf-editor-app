@@ -37,11 +37,14 @@ async function rasterAnnot(a, imgFor) {
  *   position in the whole document, as the editor shows them. `indices` aligns
  *   with opts.pages and holds each page's document index. Without it, the
  *   subset's own positions are used.
+ * opts.cache: optional Map reused across calls, so splitting into many files
+ *   parses each source PDF and decodes each image only once.
  */
 export async function buildPdf(state, opts = {}) {
   const pages = opts.pages || state.pages;
   const progress = opts.onProgress || (() => {});
   const numbering = opts.numbering;
+  const cache = opts.cache instanceof Map ? opts.cache : null;
   const out = await PDFDocument.create();
   const fonts = new Map();
   const getFont = async (name) => {
@@ -53,7 +56,15 @@ export async function buildPdf(state, opts = {}) {
   // Preload every image used, so canvas rasterizing has them ready.
   const imgEls = new Map();
   for (const p of pages) for (const a of p.annots) {
-    if (a.type === 'image' && !imgEls.has(a.img)) imgEls.set(a.img, await loadImage(state.images[a.img]));
+    if (a.type === 'image' && !imgEls.has(a.img)) {
+      const ck = `img:${a.img}`;
+      let el = cache && cache.get(ck);
+      if (!el) {
+        el = await loadImage(state.images[a.img]);
+        if (cache) cache.set(ck, el);
+      }
+      imgEls.set(a.img, el);
+    }
   }
   const imgFor = (id) => imgEls.get(id);
   const embedded = new Map();
@@ -77,7 +88,12 @@ export async function buildPdf(state, opts = {}) {
   const libs = new Map();
   const firstCopy = new Map(); // `${src}:${index}` -> PDFPage (unused yet)
   for (const [srcId, idxSet] of needs) {
-    const lib = await PDFDocument.load(srcById.get(srcId).bytes, { updateMetadata: false });
+    const ck = `src:${srcId}`;
+    let lib = cache && cache.get(ck);
+    if (!lib) {
+      lib = await PDFDocument.load(srcById.get(srcId).bytes, { updateMetadata: false });
+      if (cache) cache.set(ck, lib);
+    }
     libs.set(srcId, lib);
     const idx = [...idxSet];
     const copied = await out.copyPages(lib, idx);
