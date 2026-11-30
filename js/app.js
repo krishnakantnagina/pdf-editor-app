@@ -1141,7 +1141,7 @@ async function extractSel() {
   if (!needSel()) return;
   const pages = S.pages.filter((p) => S.pageSel.has(p.id));
   await busy('Extracting pages…', async () => {
-    const bytes = await buildPdf(stateFor(), { pages });
+    const bytes = await buildPdf(stateFor(), { pages, numbering: numberingFor(pages) });
     download(new Blob([bytes], { type: 'application/pdf' }), `${baseName()}-pages.pdf`);
   });
 }
@@ -1200,6 +1200,10 @@ function parseRanges(str, n) {
   return groups;
 }
 
+// The pages to export plus the document index of each, so buildPdf can print
+// the same numbers the editor shows.
+const numberingFor = (pages) => ({ indices: pages.map((p) => S.pages.indexOf(p)), total: S.pages.length });
+
 function openSplit() {
   let mode = 'every';
   const every = h('input', { type: 'number', min: 1, value: 1 });
@@ -1230,8 +1234,9 @@ function openSplit() {
             const files = [];
             for (let i = 0; i < groups.length; i++) {
               set(`Creating file ${i + 1} of ${groups.length}…`);
-              const bytes = await buildPdf(stateFor(), { pages: groups[i].map((j) => S.pages[j]) });
               const g = groups[i];
+              const gpages = g.map((j) => S.pages[j]);
+              const bytes = await buildPdf(stateFor(), { pages: gpages, numbering: numberingFor(gpages) });
               files.push({ name: `${baseName()}_${g[0] + 1}${g.length > 1 ? '-' + (g[g.length - 1] + 1) : ''}.pdf`, data: bytes });
             }
             if (files.length === 1) download(new Blob([files[0].data], { type: 'application/pdf' }), files[0].name);
@@ -1263,7 +1268,7 @@ function openExtract() {
           c();
           const pages = idx.map((i) => S.pages[i]);
           await busy('Extracting…', async () => {
-            const bytes = await buildPdf(stateFor(), { pages });
+            const bytes = await buildPdf(stateFor(), { pages, numbering: numberingFor(pages) });
             download(new Blob([bytes], { type: 'application/pdf' }), `${baseName()}-extract.pdf`);
           });
           if (del.checked) { checkpoint(); const ids = new Set(pages.map((p) => p.id)); S.pages = S.pages.filter((p) => !ids.has(p.id)); structureChanged(); }
