@@ -25,7 +25,23 @@ function h(tag, attrs = {}, ...kids) {
 const uid = () => Math.random().toString(36).slice(2, 10);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(2) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
-const baseName = () => (S.fileName || 'document').replace(/\.pdf$/i, '');
+
+// A user-typed name can contain characters that break a file write (a "/" makes
+// an unintended folder on Android) or a download. Reduce it to something safe.
+function safeFileName(name, fallback = 'document') {
+  let s = String(name ?? '')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+    .trim()
+    .replace(/^\.+/, '');
+  if (s.length > 120) {
+    // Keep the extension when trimming a long name, so "….pdf" stays a PDF name.
+    const m = s.match(/^(.*?)(\.[A-Za-z0-9]{1,10})$/);
+    s = m ? m[1].slice(0, Math.max(0, 120 - m[2].length)).trim() + m[2] : s.slice(0, 120).trim();
+  }
+  return s || fallback;
+}
+
+const baseName = () => safeFileName((S.fileName || 'document').replace(/\.pdf$/i, ''));
 
 function toast(msg, ms = 2600) {
   const t = $('#toast');
@@ -62,28 +78,31 @@ function blobToBase64(blob) {
 
 async function nativeShare(blob, name) {
   const { Filesystem, Share } = cap.Plugins;
-  const { uri } = await Filesystem.writeFile({ path: name, data: await blobToBase64(blob), directory: 'CACHE' });
-  try { await Share.share({ title: name, files: [uri], dialogTitle: 'Save or share' }); }
+  const file = safeFileName(name, 'document.pdf');
+  const { uri } = await Filesystem.writeFile({ path: file, data: await blobToBase64(blob), directory: 'CACHE' });
+  try { await Share.share({ title: file, files: [uri], dialogTitle: 'Save or share' }); }
   catch (e) { if (!/cancel/i.test(e?.message || '')) throw e; }
 }
 
 async function nativeSave(blob, name) {
   const { Filesystem } = cap.Plugins;
+  const file = safeFileName(name, 'document.pdf');
   try {
     const perm = await Filesystem.checkPermissions();
     if (perm.publicStorage !== 'granted' && (await Filesystem.requestPermissions()).publicStorage !== 'granted') throw new Error('denied');
-    await Filesystem.writeFile({ path: `PDF Editor/${name}`, data: await blobToBase64(blob), directory: 'DOCUMENTS', recursive: true });
-    toast(`Saved to Documents/PDF Editor/${name}`, 4000);
+    await Filesystem.writeFile({ path: `PDF Editor/${file}`, data: await blobToBase64(blob), directory: 'DOCUMENTS', recursive: true });
+    toast(`Saved to Documents/PDF Editor/${file}`, 4000);
   } catch (e) {
     console.warn('Saving to Documents failed, opening share sheet instead', e);
-    await nativeShare(blob, name);
+    await nativeShare(blob, file);
   }
 }
 
 function download(blob, name) {
-  if (isNative) { nativeSave(blob, name).catch((e) => toast(e?.message || 'Could not save the file')); return; }
+  const file = safeFileName(name, 'document');
+  if (isNative) { nativeSave(blob, file).catch((e) => toast(e?.message || 'Could not save the file')); return; }
   const url = URL.createObjectURL(blob);
-  const a = h('a', { href: url, download: name });
+  const a = h('a', { href: url, download: file });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
@@ -94,12 +113,12 @@ async function shareOrDownload(blob, name, preferShare) {
     catch (e) { toast(e?.message || 'Could not save the file'); }
     return;
   }
-  const file = new File([blob], name, { type: blob.type });
+  const file = new File([blob], safeFileName(name, 'document.pdf'), { type: blob.type });
   if (preferShare && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return; }
+    try { await navigator.share({ files: [file], title: file.name }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
-  download(blob, name);
+  download(blob, file.name);
 }
 
 // Simple concurrency limiter for heavy page renders
@@ -1503,7 +1522,7 @@ function openMeta() {
           c(); checkpoint();
           S.settings.meta = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value.trim()]));
           const n = fname.value.trim();
-          if (n) S.fileName = /\.pdf$/i.test(n) ? n : n + '.pdf';
+          if (n) S.fileName = safeFileName(/\.pdf$/i.test(n) ? n : n + '.pdf', 'document.pdf');
           updateChrome(); toast('Details saved');
         },
       },
@@ -1549,7 +1568,7 @@ function openSave() {
   const name = h('input', { type: 'text', value: `${baseName()}-edited` });
   const canShare = isNative || !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] }));
   const run = async (share) => {
-    const fname = (name.value.trim() || baseName()).replace(/\.pdf$/i, '') + '.pdf';
+    const fname = safeFileName((name.value.trim() || baseName()).replace(/\.pdf$/i, ''), 'document') + '.pdf';
     dismissSheet();
     const bytes = await busy('Saving PDF…', (set) => buildPdf(stateFor(), { onProgress: (i, n) => set(`Saving page ${Math.min(i + 1, n)} of ${n}…`) }));
     if (!bytes) return;
