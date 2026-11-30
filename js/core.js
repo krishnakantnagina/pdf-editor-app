@@ -75,8 +75,17 @@ export function dataUrlToBytes(url) {
 }
 
 export function canvasToBytes(canvas, type = 'image/png', quality) {
-  return new Promise((res) =>
-    canvas.toBlob(async (b) => res(new Uint8Array(await b.arrayBuffer())), type, quality));
+  // toBlob hands back null when the canvas is too large to encode, so never
+  // call it with an async callback: a throw in there leaves the promise pending.
+  return new Promise((res, rej) => {
+    canvas.toBlob((b) => {
+      if (!b) {
+        rej(new Error('This page is too large to export at this quality. Try a lower compression or a smaller page.'));
+        return;
+      }
+      b.arrayBuffer().then((buf) => res(new Uint8Array(buf)), rej);
+    }, type, quality);
+  });
 }
 
 // Read any browser-decodable image file -> normalized {dataUrl, w, h, kind}
