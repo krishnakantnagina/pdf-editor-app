@@ -1511,15 +1511,22 @@ function openMeta() {
   });
 }
 
+const hasRedaction = (p) => p.annots.some((a) => a.type === 'redact');
+
 async function extractText() {
-  const text = await busy('Reading text…', async (set) => {
+  // Saving flattens a redacted page to an image, so its hidden text is gone.
+  // Reading the source text here would hand that text back, so skip it.
+  const res = await busy('Reading text…', async (set) => {
     const parts = [];
+    const redacted = [];
     for (let i = 0; i < S.pages.length; i++) {
       set(`Reading page ${i + 1} of ${S.pages.length}…`);
       const p = S.pages[i];
+      const withheld = hasRedaction(p);
+      if (withheld) redacted.push(i + 1);
       let t = '';
       const src = srcById(p.src);
-      if (src) {
+      if (src && !withheld) {
         const pg = await src.doc.getPage(p.index + 1);
         const tc = await pg.getTextContent();
         t = tc.items.map((it) => (it.str || '') + (it.hasEOL ? '\n' : ' ')).join('').replace(/[ \t]+\n/g, '\n').trim();
@@ -1527,15 +1534,20 @@ async function extractText() {
       const extra = p.annots.filter((a) => a.type === 'text').map((a) => a.text).join('\n');
       parts.push(`--- Page ${i + 1} ---\n${[t, extra].filter(Boolean).join('\n')}`);
     }
-    return parts.join('\n\n');
+    return { text: parts.join('\n\n'), redacted };
   });
-  if (text == null) return;
-  const empty = !text.replace(/--- Page \d+ ---/g, '').trim();
+  if (!res) return;
+  const { text, redacted } = res;
+  const empty = !text.replace(/--- Page \d+ ---/g, '').trim() && !redacted.length;
   const ta = h('textarea', { readonly: true, style: 'min-height:260px;font-size:13px' });
   ta.value = text;
   openSheet({
     title: 'Extracted text',
-    body: [empty ? h('p', { class: 'note warn' }, 'No text found. This PDF may be scanned images; text can only be read from PDFs that contain real text.') : null, h('label', { class: 'field' }, 'Text', ta)],
+    body: [
+      redacted.length && h('p', { class: 'note warn' }, `The text on page${redacted.length > 1 ? 's' : ''} ${redacted.join(', ')} was left out because ${redacted.length > 1 ? 'they contain' : 'it contains'} redactions. Only text you added on those pages is included.`),
+      empty ? h('p', { class: 'note warn' }, 'No text found. This PDF may be scanned images; text can only be read from PDFs that contain real text.') : null,
+      h('label', { class: 'field' }, 'Text', ta),
+    ],
     buttons: [
       { label: 'Copy', onClick: async () => { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { ta.select(); document.execCommand('copy'); toast('Copied'); } } },
       { label: 'Download .txt', cls: 'primary', onClick: (c) => { c(); download(new Blob([text], { type: 'text/plain' }), `${baseName()}.txt`); } },
