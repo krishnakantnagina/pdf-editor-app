@@ -263,15 +263,17 @@ async function runRestore(e, failMsg) {
   finally { restoring = false; }
 }
 
+// While a restore is re-parsing a PDF, ignore further clicks here, before
+// touching either stack, so no history entry is popped and then dropped.
 function undo() {
-  if (!undoStack.length) return;
+  if (restoring || !undoStack.length) return;
   const e = undoStack.pop();
   redoStack.push(entry());
   updateChrome();
   runRestore(e, 'Could not undo that change');
 }
 function redo() {
-  if (!redoStack.length) return;
+  if (restoring || !redoStack.length) return;
   const e = redoStack.pop();
   undoStack.push(entry());
   updateChrome();
