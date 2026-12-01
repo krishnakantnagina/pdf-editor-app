@@ -1,8 +1,8 @@
 // Offline support: cache the app shell on install, cache heavy pdf.js data on first use.
-const VERSION = 'pdf-editor-v1';
+const VERSION = 'pdf-editor-v2';
 const CORE = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
-  'js/app.js', 'js/annots.js', 'js/core.js', 'js/exporter.js', 'js/zip.js', 'js/icons.js',
+  'js/app.js', 'js/annots.js', 'js/core.js', 'js/exporter.js', 'js/zip.js', 'js/icons.js', 'js/i18n.js',
   'lib/pdf-lib.min.js', 'lib/pdfjs/pdf.min.mjs', 'lib/pdfjs/pdf.worker.min.mjs',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
