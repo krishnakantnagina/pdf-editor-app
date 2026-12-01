@@ -81,6 +81,68 @@ async function nativeSave(blob, name) {
   }
 }
 
+// ---------- Android: PDFs sent by other apps ----------
+// Tapping a PDF in another app launches this activity with ACTION_VIEW, and
+// sharing one sends ACTION_SEND. The bundled OpenedFile plugin (see
+// android/app/src/main/java/.../OpenedFilePlugin.java) reads either intent's
+// content:// URI, because the Capacitor App plugin only reports ACTION_VIEW.
+// Read the bytes through the Filesystem plugin (it accepts a full URI when
+// `directory` is left out) and hand them to the normal file flow, so an
+// incoming PDF behaves exactly like a picked one.
+const OPENED_KEY = 'pdfeditor.openedUrls';
+
+// The URI can arrive twice — once from the cold-start call and once from the
+// appUrlOpen listener on the same intent — so remember what was already opened.
+function seenUrl(url) {
+  let seen = [];
+  try { seen = JSON.parse(sessionStorage.getItem(OPENED_KEY) || '[]'); } catch { /* first run */ }
+  if (seen.includes(url)) return true;
+  seen.push(url);
+  try { sessionStorage.setItem(OPENED_KEY, JSON.stringify(seen.slice(-20))); } catch { /* storage full */ }
+  return false;
+}
+
+function fileNameFromUrl(url) {
+  try {
+    const last = decodeURIComponent(url.split('/').pop() || '');
+    return /\.pdf$/i.test(last) ? last : 'shared.pdf';
+  } catch { return 'shared.pdf'; }
+}
+
+// Read one content:// / file:// URI into a File and open it. Returns true when
+// a PDF was handed to the editor.
+async function openFromUrl(url) {
+  if (!url || seenUrl(url)) return false;
+  const { Filesystem } = cap.Plugins;
+  try {
+    // No `directory`: that tells the plugin the path is a full URI, which is
+    // how it reads content:// pseudo-files owned by another app.
+    const { data } = await Filesystem.readFile({ path: url });
+    const bin = atob(data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    await handleFiles([new File([bytes], fileNameFromUrl(url), { type: 'application/pdf' })]);
+    return true;
+  } catch (e) {
+    console.warn('Could not read the PDF this app was opened with', e);
+    toast('Could not open that PDF. Try saving it to this device first.');
+    return false;
+  }
+}
+
+// The intent's URI is held by OpenedFile until the web layer asks for it, so
+// this works whether the app was already running or was started by the tap. A
+// warm ACTION_SEND arrives on its listener instead.
+async function openIncomingFile() {
+  const Opened = plugin('OpenedFile');
+  if (!Opened) return;
+  try {
+    Opened.addListener('openedFile', (e) => { if (e?.url) openFromUrl(e.url); });
+    const res = await Opened.getOpenedFile();
+    if (res?.url) await openFromUrl(res.url);
+  } catch (e) { console.warn('Could not read the incoming file', e); }
+}
+
 function download(blob, name) {
   if (isNative) { nativeSave(blob, name).catch((e) => toast(e?.message || 'Could not save the file')); return; }
   const url = URL.createObjectURL(blob);
@@ -1893,6 +1955,12 @@ function init() {
       else if (S.view !== 'edit' && S.view !== 'home') setView(S.open ? 'edit' : 'home');
       else plugin('App').exitApp();
     });
+    // A PDF tapped in another app (ACTION_VIEW) or shared to this one
+    // (ACTION_SEND). OpenedFile holds the URI for either intent; the listener
+    // is only needed for ACTION_VIEW on a warm start, where the App plugin
+    // does forward the URL.
+    plugin('App').addListener('appUrlOpen', (e) => { if (e?.url) openFromUrl(e.url); });
+    openIncomingFile();
   }
 
   // The APK already ships every file, so it needs no offline cache.
