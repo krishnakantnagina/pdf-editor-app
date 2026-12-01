@@ -89,16 +89,16 @@ async function nativeSave(blob, name) {
 // Read the bytes through the Filesystem plugin (it accepts a full URI when
 // `directory` is left out) and hand them to the normal file flow, so an
 // incoming PDF behaves exactly like a picked one.
-const OPENED_KEY = 'pdfeditor.openedUrls';
-
-// The URI can arrive twice — once from the cold-start call and once from the
-// appUrlOpen listener on the same intent — so remember what was already opened.
+// The same intent can be reported twice within a moment (the OpenedFile
+// listener and the App plugin's appUrlOpen both fire on a warm start), so drop
+// a repeat of the same URI that arrives within a few seconds. A later, real
+// re-open of the same file still works.
+const recentUrls = new Map();
 function seenUrl(url) {
-  let seen = [];
-  try { seen = JSON.parse(sessionStorage.getItem(OPENED_KEY) || '[]'); } catch { /* first run */ }
-  if (seen.includes(url)) return true;
-  seen.push(url);
-  try { sessionStorage.setItem(OPENED_KEY, JSON.stringify(seen.slice(-20))); } catch { /* storage full */ }
+  const now = Date.now();
+  for (const [u, at] of recentUrls) if (now - at > 5000) recentUrls.delete(u);
+  if (recentUrls.has(url)) return true;
+  recentUrls.set(url, now);
   return false;
 }
 
