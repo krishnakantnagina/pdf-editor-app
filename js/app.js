@@ -306,7 +306,11 @@ function imagesFlow(files, insertAt) {
               for (let i = 0; i < files.length; i++) { set(`Reading image ${i + 1} of ${files.length}…`); ims.push(await readImageFile(files[i], 3000)); }
               set('Building pages…');
               const bytes = await imagesToPdf(ims, { size: size.value, margin: +margin.value });
-              await addPdfBytes(bytes, wasOpen ? 'images.pdf' : 'images.pdf', insertAt);
+              // A brand-new document is named after the first image; adding to an
+              // open document keeps its name (addPdfBytes ignores it then).
+              const first = (files[0].name || '').replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').trim();
+              const name = wasOpen ? 'images.pdf' : `${first || 'images'}.pdf`;
+              await addPdfBytes(bytes, name, insertAt);
             });
             if (!wasOpen && S.open) setView('edit');
             resolve();
@@ -782,7 +786,7 @@ function renderToolOpts() {
   const t = S.tool, o = S.opts[t];
   const hints = {
     text: 'Tap the page where you want to add text.',
-    whiteout: 'Drag over anything to cover it with white. Great for fixing mistakes.',
+    whiteout: 'Drag over anything to cover it with white. Great for fixing mistakes. It only covers the page. Use Redact to remove the text.',
     redact: 'Drag to black out sensitive info. On save, these pages are flattened so the hidden text is truly removed.',
     image: 'Tap the page where the image should go.',
     signature: 'Tap the page where you want to sign.',
@@ -1601,7 +1605,15 @@ function openMenu() {
       S.open && item('Document details…', openMeta),
       S.open && item('Close document', closeDoc),
       installPrompt && item('Install app on this device', async () => { installPrompt.prompt(); installPrompt = null; }),
-      !installPrompt && ios && item('Install on iPhone: tap Share → "Add to Home Screen"', () => {}),
+      !installPrompt && ios && item('Install on iPhone…', () => openSheet({
+        title: 'Add to Home Screen',
+        body: [
+          h('p', { class: 'note' }, 'In Safari, tap the Share button in the toolbar.'),
+          h('p', { class: 'note' }, 'Then choose "Add to Home Screen" and tap Add.'),
+          h('p', { class: 'note' }, 'Safari is the only browser on iPhone that can install a web app.'),
+        ],
+        buttons: [{ label: 'Got it', cls: 'primary', onClick: (c) => c() }],
+      })),
       item('About', () => openSheet({
         title: 'About PDF Editor',
         body: [h('p', { class: 'note' }, 'Everything happens on your device: your PDFs are never uploaded. Works offline after the first visit.'),
