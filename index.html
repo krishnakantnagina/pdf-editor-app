@@ -23,12 +23,12 @@
 </head>
 <body>
   <header class="topbar">
-    <button class="icon-btn" id="btnMenu" aria-label="Menu"></button>
-    <div class="doc-title"><span class="brand">PDF Editor</span><span id="docName"></span></div>
+    <button class="icon-btn" id="btnMenu" aria-label="Menu" data-i18n-aria="Menu"></button>
+    <div class="doc-title"><span class="brand" data-i18n="PDF Editor">PDF Editor</span><span id="docName"></span></div>
     <div class="top-actions">
-      <button class="icon-btn" id="btnUndo" aria-label="Undo" disabled></button>
-      <button class="icon-btn" id="btnRedo" aria-label="Redo" disabled></button>
-      <button class="btn primary" id="btnSave" disabled>Save</button>
+      <button class="icon-btn" id="btnUndo" aria-label="Undo" data-i18n-aria="Undo" disabled></button>
+      <button class="icon-btn" id="btnRedo" aria-label="Redo" data-i18n-aria="Redo" disabled></button>
+      <button class="btn primary" id="btnSave" data-i18n="Save" disabled>Save</button>
     </div>
   </header>
 
@@ -36,35 +36,35 @@
     <section id="viewHome" class="view active">
       <div class="hero">
         <div class="hero-mark" aria-hidden="true"></div>
-        <h1>Edit PDFs right on your phone.</h1>
-        <p>Your files are processed on this device and are never uploaded.</p>
+        <h1 data-i18n="Edit PDFs right on your phone.">Edit PDFs right on your phone.</h1>
+        <p data-i18n="Your files are processed on this device and are never uploaded.">Your files are processed on this device and are never uploaded.</p>
         <div class="hero-actions">
-          <button class="btn primary big" id="homeOpen">Open PDF</button>
-          <button class="btn big" id="homeImages">Images → PDF</button>
-          <button class="btn ghost" id="homeBlank">Start with a blank page</button>
+          <button class="btn primary big" id="homeOpen" data-i18n="Open PDF">Open PDF</button>
+          <button class="btn big" id="homeImages" data-i18n="Images → PDF">Images → PDF</button>
+          <button class="btn ghost" id="homeBlank" data-i18n="Start with a blank page">Start with a blank page</button>
         </div>
         <ul class="feature-list">
-          <li>Add text</li><li>Sign</li><li>Draw &amp; highlight</li><li>Shapes &amp; stamps</li>
-          <li>Whiteout</li><li>Secure redact</li><li>Merge</li><li>Split</li><li>Reorder &amp; rotate</li>
-          <li>Compress</li><li>PDF → JPG/PNG</li><li>Fill forms</li><li>Watermark</li><li>Page numbers</li>
-          <li>Extract text</li><li>Unlock</li><li>Edit details</li>
+          <li data-i18n="Add text">Add text</li><li data-i18n="Sign">Sign</li><li data-i18n="Draw &amp; highlight">Draw &amp; highlight</li><li data-i18n="Shapes &amp; stamps">Shapes &amp; stamps</li>
+          <li data-i18n="Whiteout">Whiteout</li><li data-i18n="Secure redact">Secure redact</li><li data-i18n="Merge">Merge</li><li data-i18n="Split">Split</li><li data-i18n="Reorder &amp; rotate">Reorder &amp; rotate</li>
+          <li data-i18n="Compress">Compress</li><li data-i18n="PDF → JPG/PNG">PDF → JPG/PNG</li><li data-i18n="Fill forms">Fill forms</li><li data-i18n="Watermark">Watermark</li><li data-i18n="Page numbers">Page numbers</li>
+          <li data-i18n="Extract text">Extract text</li><li data-i18n="Unlock">Unlock</li><li data-i18n="Edit details">Edit details</li>
         </ul>
-        <p class="drop-hint">On a computer you can also drag and drop files here.</p>
+        <p class="drop-hint" data-i18n="On a computer you can also drag and drop files here.">On a computer you can also drag and drop files here.</p>
       </div>
     </section>
 
     <section id="viewEdit" class="view">
       <div id="viewer" class="viewer"></div>
       <div class="zoom-pill">
-        <button id="zoomOut" aria-label="Zoom out">−</button>
+        <button id="zoomOut" aria-label="Zoom out" data-i18n-aria="Zoom out">−</button>
         <span id="zoomLabel">100%</span>
-        <button id="zoomIn" aria-label="Zoom in">+</button>
+        <button id="zoomIn" aria-label="Zoom in" data-i18n-aria="Zoom in">+</button>
       </div>
     </section>
 
     <section id="viewPages" class="view">
       <div class="chips" id="pageActions"></div>
-      <p class="hint" id="pagesHint">Tap pages to select them, then pick an action.</p>
+      <p class="hint" id="pagesHint" data-i18n="Tap pages to select them, then pick an action.">Tap pages to select them, then pick an action.</p>
       <div id="thumbGrid" class="thumb-grid"></div>
     </section>
 
@@ -77,22 +77,22 @@
   <div id="toolOpts" class="tool-opts hidden"></div>
   <nav id="toolbar" class="toolbar hidden"></nav>
   <nav id="tabs" class="tabs">
-    <button data-view="edit" class="tab" disabled><span class="ti" data-icon="pen"></span>Edit</button>
-    <button data-view="pages" class="tab" disabled><span class="ti" data-icon="pages"></span>Pages</button>
-    <button data-view="tools" class="tab"><span class="ti" data-icon="grid"></span>Tools</button>
+    <button data-view="edit" class="tab" disabled><span class="ti" data-icon="pen"></span><span data-i18n="Edit">Edit</span></button>
+    <button data-view="pages" class="tab" disabled><span class="ti" data-icon="pages"></span><span data-i18n="Pages">Pages</span></button>
+    <button data-view="tools" class="tab"><span class="ti" data-icon="grid"></span><span data-i18n="Tools">Tools</span></button>
   </nav>
 
   <div id="sheetBackdrop" class="sheet-backdrop hidden">
     <div id="sheet" class="sheet" role="dialog" aria-modal="true">
-      <div class="sheet-head"><h2 id="sheetTitle"></h2><button class="icon-btn" id="sheetClose" aria-label="Close"></button></div>
+      <div class="sheet-head"><h2 id="sheetTitle"></h2><button class="icon-btn" id="sheetClose" aria-label="Close" data-i18n-aria="Close"></button></div>
       <div id="sheetBody" class="sheet-body"></div>
       <div id="sheetFoot" class="sheet-foot"></div>
     </div>
   </div>
 
-  <div id="busy" class="busy hidden"><div class="spinner"></div><p id="busyText">Working…</p></div>
+  <div id="busy" class="busy hidden"><div class="spinner"></div><p id="busyText" data-i18n="Working…">Working…</p></div>
   <div id="toast" class="toast"></div>
-  <div id="dropZone" class="drop-zone hidden">Drop PDFs or images</div>
+  <div id="dropZone" class="drop-zone hidden" data-i18n="Drop PDFs or images">Drop PDFs or images</div>
 
   <input type="file" id="filePdf" accept="application/pdf,.pdf" multiple hidden>
   <input type="file" id="fileImg" accept="image/*" multiple hidden>

@@ -3,10 +3,16 @@ import { bbox, hit, move, resized, drawAnnot, dispDims, deltaMatrix, FONTS, norm
 import { buildPdf, compressPdf, rasterizeDoc, imagesToPdf } from './exporter.js';
 import { makeZip } from './zip.js';
 import { icon } from './icons.js';
+import { t, tf, getLang, setLang, loadLang, applyStaticText, LANGS } from './i18n.js';
 
 const { PDFDocument } = window.PDFLib;
 
 // ============================================================ helpers
+// Translate a text node as it is created. Only exact keys in the current
+// language's table are translated, so file names, hex colours, font stacks and
+// the stamp presets the PDF carries pass through untouched.
+const uiText = (s) => { const str = String(s); const hit = t(str); return hit === str ? str : hit; };
+
 const $ = (s, el = document) => el.querySelector(s);
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -17,9 +23,10 @@ function h(tag, attrs = {}, ...kids) {
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'value') el.value = v;
     else if (k === 'checked') el.checked = true;
+    else if (k === 'placeholder' || k === 'aria-label' || k === 'title') el.setAttribute(k, uiText(v));
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : uiText(kid));
   return el;
 }
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -29,16 +36,16 @@ const baseName = () => (S.fileName || 'document').replace(/\.pdf$/i, '');
 
 function toast(msg, ms = 2600) {
   const t = $('#toast');
-  t.textContent = msg;
+  t.textContent = uiText(msg);
   t.classList.add('show');
   clearTimeout(toast._t);
   toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 async function busy(msg, fn) {
-  $('#busyText').textContent = msg;
+  $('#busyText').textContent = uiText(msg);
   $('#busy').classList.remove('hidden');
-  const set = (m) => ($('#busyText').textContent = m);
+  const set = (m) => ($('#busyText').textContent = uiText(m));
   try { return await fn(set); }
   catch (e) { console.error(e); toast(e.message || 'Something went wrong'); return undefined; }
   finally { $('#busy').classList.add('hidden'); }
@@ -73,7 +80,7 @@ async function nativeSave(blob, name) {
     const perm = await Filesystem.checkPermissions();
     if (perm.publicStorage !== 'granted' && (await Filesystem.requestPermissions()).publicStorage !== 'granted') throw new Error('denied');
     await Filesystem.writeFile({ path: `PDF Editor/${name}`, data: await blobToBase64(blob), directory: 'DOCUMENTS', recursive: true });
-    toast(`Saved to Documents/PDF Editor/${name}`, 4000);
+    toast(tf('Saved to Documents/PDF Editor/{name}', { name }), 4000);
   } catch (e) {
     console.warn('Saving to Documents failed, opening share sheet instead', e);
     await nativeShare(blob, name);
@@ -192,7 +199,7 @@ function askPassword(name, wrong) {
     openSheet({
       title: 'Password required',
       body: [
-        h('p', { class: 'note' }, `"${name}" is password-protected.`),
+        h('p', { class: 'note' }, tf('"{name}" is password-protected.', { name })),
         wrong && h('p', { class: 'note warn' }, 'That password was not correct. Try again.'),
         h('label', { class: 'field' }, 'Password', inp),
         h('p', { class: 'note' }, 'After unlocking, pages are converted to images so the file can be edited and saved without the password. Text will no longer be selectable.'),
@@ -230,7 +237,7 @@ async function addPdfBytes(bytes, name, insertAt = S.pages.length) {
   if (needsRaster) {
     const d = await openWithPassword(bytes, name);
     if (!d) return false;
-    $('#busyText').textContent = 'Unlocking pages…';
+    $('#busyText').textContent = uiText('Unlocking pages…');
     bytes = await rasterizeDoc(d, { dpi: 150, quality: 0.85 });
     closePdfjs(d);
     lib = await PDFDocument.load(bytes);
@@ -272,7 +279,7 @@ async function handleFiles(fileList, insertAt = S.pages.length) {
   await busy('Opening…', async (set) => {
     let at = insertAt;
     for (const f of pdfs) {
-      set(`Opening ${f.name}…`);
+      set(tf('Opening {name}…', { name: f.name }));
       const before = S.pages.length;
       await addPdfBytes(new Uint8Array(await f.arrayBuffer()), f.name, at);
       at += S.pages.length - before;
@@ -280,7 +287,7 @@ async function handleFiles(fileList, insertAt = S.pages.length) {
     if (imgs.length) { $('#busy').classList.add('hidden'); await imagesFlow(imgs, at); }
   });
   if (!wasOpen && S.open) setView('edit');
-  else if (wasOpen && pdfs.length) toast(`Added ${pdfs.length} PDF${pdfs.length > 1 ? 's' : ''}`);
+  else if (wasOpen && pdfs.length) toast(tf(pdfs.length > 1 ? 'Added {n} PDFs' : 'Added {n} PDF', { n: pdfs.length }));
 }
 
 function imagesFlow(files, insertAt) {
@@ -288,7 +295,7 @@ function imagesFlow(files, insertAt) {
     const size = h('select', {}, h('option', { value: 'a4' }, 'A4'), h('option', { value: 'letter' }, 'US Letter'), h('option', { value: 'fit' }, 'Same as image'));
     const margin = h('select', {}, h('option', { value: '0' }, 'None'), h('option', { value: '18', selected: true }, 'Small'), h('option', { value: '40' }, 'Large'));
     openSheet({
-      title: `Add ${files.length} image${files.length > 1 ? 's' : ''} as pages`,
+      title: tf(files.length > 1 ? 'Add {n} images as pages' : 'Add {n} image as a page', { n: files.length }),
       body: [
         h('div', { class: 'row' }, h('label', { class: 'field' }, 'Page size', size), h('label', { class: 'field' }, 'Margin', margin)),
         h('p', { class: 'note' }, 'Each image becomes one page, in the order you picked them. Landscape images get landscape pages.'),
@@ -301,7 +308,7 @@ function imagesFlow(files, insertAt) {
             const wasOpen = S.open;
             await busy('Converting images…', async (set) => {
               const ims = [];
-              for (let i = 0; i < files.length; i++) { set(`Reading image ${i + 1} of ${files.length}…`); ims.push(await readImageFile(files[i], 3000)); }
+              for (let i = 0; i < files.length; i++) { set(tf('Reading image {i} of {n}…', { i: i + 1, n: files.length })); ims.push(await readImageFile(files[i], 3000)); }
               set('Building pages…');
               const bytes = await imagesToPdf(ims, { size: size.value, margin: +margin.value });
               await addPdfBytes(bytes, wasOpen ? 'images.pdf' : 'images.pdf', insertAt);
@@ -343,7 +350,7 @@ async function closeDoc() {
 
 // ============================================================ chrome / views
 function updateChrome() {
-  $('#docName').textContent = S.open ? `${S.fileName} · ${S.pages.length} page${S.pages.length === 1 ? '' : 's'}` : '';
+  $('#docName').textContent = S.open ? `${S.fileName} · ${tf(S.pages.length === 1 ? '{n} page' : '{n} pages', { n: S.pages.length })}` : '';
   $('#btnSave').disabled = !S.open || !S.pages.length;
   $('#btnUndo').disabled = !undoStack.length;
   $('#btnRedo').disabled = !redoStack.length;
@@ -722,7 +729,7 @@ function buildToolbar() {
   const tb = $('#toolbar');
   tb.innerHTML = '';
   for (const [id, ic, label] of TOOLS) {
-    tb.append(h('button', { class: 'tool' + (S.tool === id ? ' active' : ''), 'data-tool': id, onclick: () => setTool(id, true), html: icon(ic) + `<span>${label}</span>` }));
+    tb.append(h('button', { class: 'tool' + (S.tool === id ? ' active' : ''), 'data-tool': id, onclick: () => setTool(id, true), html: icon(ic) + `<span>${uiText(label)}</span>` }));
   }
 }
 
@@ -810,7 +817,7 @@ function renderToolOpts() {
 let sheetDismiss = null;
 function openSheet({ title, body = [], buttons = [], onDismiss }) {
   if (sheetDismiss) { const d = sheetDismiss; sheetDismiss = null; d(); }
-  $('#sheetTitle').textContent = title;
+  $('#sheetTitle').textContent = uiText(title);
   const b = $('#sheetBody'), f = $('#sheetFoot');
   b.innerHTML = ''; f.innerHTML = '';
   for (const el of [body].flat()) if (el) b.append(el);
@@ -1050,10 +1057,10 @@ function needSel() { if (!S.pageSel.size) { toast('Select one or more pages firs
 
 function updatePageActions() {
   const n = S.pageSel.size;
-  $('#pagesHint').textContent = n ? `${n} page${n > 1 ? 's' : ''} selected` : 'Tap pages to select them, then pick an action.';
+  $('#pagesHint').textContent = n ? tf(n > 1 ? '{n} pages selected' : '{n} page selected', { n }) : uiText('Tap pages to select them, then pick an action.');
   const bar = $('#pageActions');
   bar.innerHTML = '';
-  const chip = (ic, label, fn, cls = '') => bar.append(h('button', { class: 'chip ' + cls, onclick: fn, html: icon(ic) + label }));
+  const chip = (ic, label, fn, cls = '') => bar.append(h('button', { class: 'chip ' + cls, onclick: fn, html: icon(ic) + uiText(label) }));
   chip('all', n === S.pages.length && n ? 'Select none' : 'Select all', () => {
     S.pageSel = n === S.pages.length ? new Set() : new Set(S.pages.map((p) => p.id));
     for (const [id, tv] of thumbViews) tv.btn.classList.toggle('selected', S.pageSel.has(id));
@@ -1115,7 +1122,7 @@ async function deleteSel() {
   S.pages = S.pages.filter((p) => !S.pageSel.has(p.id));
   S.pageSel.clear();
   structureChanged();
-  toast(`Deleted ${n} page${n > 1 ? 's' : ''}`);
+  toast(tf(n > 1 ? 'Deleted {n} pages' : 'Deleted {n} page', { n }));
 }
 
 function insertBlank() {
@@ -1188,10 +1195,10 @@ function parseRanges(str, n) {
   const groups = [];
   for (const part of str.split(',').map((s) => s.trim()).filter(Boolean)) {
     const m = part.match(/^(\d+)?\s*(-)?\s*(\d+)?$/);
-    if (!m || (!m[1] && !m[3])) throw new Error(`Couldn't understand "${part}"`);
+    if (!m || (!m[1] && !m[3])) throw new Error(tf('Couldn\'t understand "{part}"', { part }));
     const a = m[1] ? +m[1] : 1;
     const b = m[2] ? (m[3] ? +m[3] : n) : a;
-    if (a < 1 || b > n || a > b) throw new Error(`"${part}" is outside pages 1–${n}`);
+    if (a < 1 || b > n || a > b) throw new Error(tf('"{part}" is outside pages 1–{n}', { part, n }));
     const g = [];
     for (let i = a; i <= b; i++) g.push(i - 1);
     groups.push(g);
@@ -1211,7 +1218,7 @@ function openSplit() {
     body: [
       seg([['every', 'Every N pages'], ['ranges', 'Custom ranges']], mode, (v) => { mode = v; everyF.classList.toggle('hidden', v !== 'every'); rangesF.classList.toggle('hidden', v !== 'ranges'); }),
       everyF, rangesF,
-      h('p', { class: 'note' }, `This document has ${S.pages.length} pages. Several files are saved together as one ZIP.`),
+      h('p', { class: 'note' }, tf('This document has {n} pages. Several files are saved together as one ZIP.', { n: S.pages.length })),
     ],
     buttons: [
       { label: 'Cancel', onClick: (c) => c() },
@@ -1229,14 +1236,14 @@ function openSplit() {
           await busy('Splitting…', async (set) => {
             const files = [];
             for (let i = 0; i < groups.length; i++) {
-              set(`Creating file ${i + 1} of ${groups.length}…`);
+              set(tf('Creating file {i} of {n}…', { i: i + 1, n: groups.length }));
               const bytes = await buildPdf(stateFor(), { pages: groups[i].map((j) => S.pages[j]) });
               const g = groups[i];
               files.push({ name: `${baseName()}_${g[0] + 1}${g.length > 1 ? '-' + (g[g.length - 1] + 1) : ''}.pdf`, data: bytes });
             }
             if (files.length === 1) download(new Blob([files[0].data], { type: 'application/pdf' }), files[0].name);
             else download(makeZip(files), `${baseName()}-split.zip`);
-            toast(`Created ${files.length} file${files.length > 1 ? 's' : ''}`);
+            toast(tf(files.length > 1 ? 'Created {n} files' : 'Created {n} file', { n: files.length }));
           });
         },
       },
@@ -1251,7 +1258,7 @@ function openExtract() {
   openSheet({
     title: 'Extract pages',
     body: [
-      h('label', { class: 'field' }, `Pages to extract (1–${S.pages.length})`, ranges),
+      h('label', { class: 'field' }, tf('Pages to extract (1–{n})', { n: S.pages.length }), ranges),
       h('label', { class: 'check-row' }, del, 'Also remove them from this document'),
     ],
     buttons: [
@@ -1275,7 +1282,7 @@ function openExtract() {
 
 function openToImages() {
   let fmt = 'jpg', dpi = 150;
-  const ranges = h('input', { type: 'text', placeholder: `All pages (or e.g. 1-3, 5)` });
+  const ranges = h('input', { type: 'text', placeholder: 'All pages (or e.g. 1-3, 5)' });
   openSheet({
     title: 'PDF to images',
     body: [
@@ -1295,7 +1302,7 @@ function openToImages() {
           await busy('Rendering pages…', async (set) => {
             const files = [];
             for (let n = 0; n < idx.length; n++) {
-              set(`Page ${n + 1} of ${idx.length}…`);
+              set(tf('Page {i} of {n}…', { i: n + 1, n: idx.length }));
               const p = S.pages[idx[n]];
               const [dw] = dispDims(p.w, p.h, totalRot(p));
               const cv = await renderBase(p, srcById(p.src), dpi / 72);
@@ -1332,8 +1339,8 @@ function openCompress() {
         label: 'Compress', cls: 'primary', onClick: async (c) => {
           c();
           const res = await busy('Preparing…', async (set) => {
-            const original = await buildPdf(stateFor(), { onProgress: (i, n) => set(`Preparing page ${i + 1} of ${n}…`) });
-            const small = await compressPdf(original, { ...LEVELS[level], gray, onProgress: (i, n) => set(`Compressing page ${i + 1} of ${n}…`) });
+            const original = await buildPdf(stateFor(), { onProgress: (i, n) => set(tf('Preparing page {i} of {n}…', { i: i + 1, n })) });
+            const small = await compressPdf(original, { ...LEVELS[level], gray, onProgress: (i, n) => set(tf('Compressing page {i} of {n}…', { i: i + 1, n })) });
             return { original, small };
           });
           if (!res) return;
@@ -1343,8 +1350,8 @@ function openCompress() {
           openSheet({
             title: better ? 'Compressed' : 'Already compact',
             body: [
-              h('p', { class: 'note' }, `Before: ${fmtSize(original.length)} · After: ${fmtSize(small.length)}`),
-              better ? h('p', { class: 'note' }, `Saved ${Math.round(saved * 100)}%.`) : h('p', { class: 'note warn' }, 'Compressing made this file bigger, so the original is the better choice. You can still download either one.'),
+              h('p', { class: 'note' }, tf('Before: {before} · After: {after}', { before: fmtSize(original.length), after: fmtSize(small.length) })),
+              better ? h('p', { class: 'note' }, tf('Saved {percent}%.', { percent: Math.round(saved * 100) })) : h('p', { class: 'note warn' }, 'Compressing made this file bigger, so the original is the better choice. You can still download either one.'),
             ],
             buttons: [
               { label: 'Download original', onClick: (cl) => { cl(); download(new Blob([original], { type: 'application/pdf' }), `${baseName()}.pdf`); } },
@@ -1393,8 +1400,11 @@ function openPageNumbers() {
   const cfg = { ...pn };
   const pos = h('select', {}, [['bottom-center', 'Bottom centre'], ['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left'], ['top-center', 'Top centre'], ['top-right', 'Top right'], ['top-left', 'Top left']]
     .map(([v, l]) => h('option', { value: v, selected: v === cfg.pos }, l)));
+  // Each preset keeps its stored placeholder form, but the sample it shows is
+  // translated, so the sheet reads in the chosen language while the number
+  // printed on the page stays the same.
   const formats = ['{n}', 'Page {n}', 'Page {n} of {total}', '{n} / {total}', '- {n} -'];
-  const fmt = h('select', {}, formats.map((f) => h('option', { value: f, selected: f === cfg.format }, f.replace('{n}', '1').replace('{total}', String(S.pages.length)))));
+  const fmt = h('select', {}, formats.map((f) => h('option', { value: f, selected: f === cfg.format }, uiText(f).replace('{n}', '1').replace('{total}', String(S.pages.length)))));
   const size = h('input', { type: 'number', min: 6, max: 48, value: cfg.size });
   const start = h('input', { type: 'number', min: 0, value: cfg.start });
   openSheet({
@@ -1430,7 +1440,7 @@ async function openForms() {
   const body = [];
   srcs.forEach((s, si) => {
     const form = libs[si].getForm();
-    if (srcs.length > 1) body.push(h('b', {}, s.name));
+    if (srcs.length > 1) body.push(h('b', {}, document.createTextNode(s.name)));
     const list = h('div', { class: 'form-fields' });
     for (const f of form.getFields()) {
       const name = f.getName();
@@ -1446,10 +1456,10 @@ async function openForms() {
         continue;
       } else if (f instanceof L.PDFDropdown || f instanceof L.PDFOptionList || f instanceof L.PDFRadioGroup) {
         const cur = f instanceof L.PDFRadioGroup ? f.getSelected() : (f.getSelected() || [])[0];
-        input = h('select', {}, h('option', { value: '' }, '—'), f.getOptions().map((o) => h('option', { value: o, selected: o === cur }, o)));
+        input = h('select', {}, h('option', { value: '' }, '—'), f.getOptions().map((o) => h('option', { value: o, selected: o === cur }, document.createTextNode(o))));
         get = () => { if (input.value) f.select(input.value); else if (!(f instanceof L.PDFRadioGroup)) f.clear(); else f.clear(); };
       } else continue;
-      list.append(h('label', { class: 'field' }, name, input));
+      list.append(h('label', { class: 'field' }, document.createTextNode(name), input));
       entries.push(get);
     }
     body.push(list);
@@ -1515,7 +1525,7 @@ async function extractText() {
   const text = await busy('Reading text…', async (set) => {
     const parts = [];
     for (let i = 0; i < S.pages.length; i++) {
-      set(`Reading page ${i + 1} of ${S.pages.length}…`);
+      set(tf('Reading page {i} of {n}…', { i: i + 1, n: S.pages.length }));
       const p = S.pages[i];
       let t = '';
       const src = srcById(p.src);
@@ -1551,11 +1561,11 @@ function openSave() {
   const run = async (share) => {
     const fname = (name.value.trim() || baseName()).replace(/\.pdf$/i, '') + '.pdf';
     dismissSheet();
-    const bytes = await busy('Saving PDF…', (set) => buildPdf(stateFor(), { onProgress: (i, n) => set(`Saving page ${Math.min(i + 1, n)} of ${n}…`) }));
+    const bytes = await busy('Saving PDF…', (set) => buildPdf(stateFor(), { onProgress: (i, n) => set(tf('Saving page {i} of {n}…', { i: Math.min(i + 1, n), n })) }));
     if (!bytes) return;
     await shareOrDownload(new Blob([bytes], { type: 'application/pdf' }), fname, share);
     S.dirty = false;
-    toast(`Saved ${fname} (${fmtSize(bytes.length)})`);
+    toast(tf('Saved {name} ({size})', { name: fname, size: fmtSize(bytes.length) }));
   };
   const hasRedact = S.pages.some((p) => p.annots.some((a) => a.type === 'redact'));
   openSheet({
@@ -1567,6 +1577,21 @@ function openSave() {
     ],
     buttons: [canShare && { label: 'Share…', onClick: () => run(true) }, { label: 'Download', cls: 'primary', onClick: () => run(false) }].filter(Boolean),
   });
+}
+
+// Switch language and rebuild everything that shows text. Element ids and the
+// document stay as they are; only the interface is rebuilt.
+function loadLangTo(id) {
+  setLang(id);
+  buildToolbar();
+  buildToolCards();
+  updatePageActions();
+  updateChrome();
+  renderToolOpts();
+  updateSelBar();
+  refreshOverlays();
+  if (S.view === 'pages') buildThumbs();
+  toast('Language changed');
 }
 
 let installPrompt = null;
@@ -1583,6 +1608,12 @@ function openMenu() {
       S.open && item('Close document', closeDoc),
       installPrompt && item('Install app on this device', async () => { installPrompt.prompt(); installPrompt = null; }),
       !installPrompt && ios && item('Install on iPhone: tap Share → "Add to Home Screen"', () => {}),
+      item('Language', () => openSheet({
+        title: 'Language',
+        body: [h('div', { class: 'menu-list' }, LANGS.map((l) => h('button', {
+          onclick: () => { loadLangTo(l.id); dismissSheet(); },
+        }, l.label + (l.id === getLang() ? '  ✓' : ''))))],
+      })),
       item('About', () => openSheet({
         title: 'About PDF Editor',
         body: [h('p', { class: 'note' }, 'Everything happens on your device: your PDFs are never uploaded. Works offline after the first visit.'),
@@ -1595,11 +1626,13 @@ function openMenu() {
 
 // ============================================================ wiring
 function init() {
+  loadLang();
   $('#btnMenu').innerHTML = icon('menu');
   $('#btnUndo').innerHTML = icon('undo');
   $('#btnRedo').innerHTML = icon('redo');
   $('#sheetClose').innerHTML = icon('close');
   for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
+  applyStaticText();
   buildToolbar();
 
   $('#btnMenu').onclick = openMenu;
