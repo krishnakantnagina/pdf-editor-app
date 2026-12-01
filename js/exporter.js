@@ -33,10 +33,15 @@ async function rasterAnnot(a, imgFor) {
 /**
  * state: { sources, pages, images, settings }
  * opts.pages: subset/order of pages to export (defaults to all)
+ * opts.numbering: { indices, total } so printed page numbers use the page's
+ *   position in the whole document, as the editor shows them. `indices` aligns
+ *   with opts.pages and holds each page's document index. Without it, the
+ *   subset's own positions are used.
  */
 export async function buildPdf(state, opts = {}) {
   const pages = opts.pages || state.pages;
   const progress = opts.onProgress || (() => {});
+  const numbering = opts.numbering;
   const out = await PDFDocument.create();
   const fonts = new Map();
   const getFont = async (name) => {
@@ -81,6 +86,8 @@ export async function buildPdf(state, opts = {}) {
 
   const total = pages.length;
   const start = state.settings.pageNumbers?.start ?? 1;
+  const numberOf = (i) => (numbering?.indices?.[i] ?? i) + start;
+  const lastNumber = (numbering?.total ?? total) + start - 1;
 
   for (let i = 0; i < pages.length; i++) {
     progress(i, total);
@@ -114,7 +121,7 @@ export async function buildPdf(state, opts = {}) {
       for (const a of page.annots) await drawAnnotPdf(pdfPage, geo, a, { getFont, embedImage, imgFor, out });
     }
 
-    await drawStampsPdf(pdfPage, geo, rr, dw, dh, state.settings, i + start, total + start - 1, { getFont, out });
+    await drawStampsPdf(pdfPage, geo, rr, dw, dh, state.settings, numberOf(i), lastNumber, { getFont, out });
   }
 
   const m = state.settings.meta || {};
