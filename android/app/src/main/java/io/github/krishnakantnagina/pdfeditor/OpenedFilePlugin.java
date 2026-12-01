@@ -2,6 +2,7 @@ package io.github.krishnakantnagina.pdfeditor;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -47,9 +48,15 @@ public class OpenedFilePlugin extends Plugin {
         if (Intent.ACTION_VIEW.equals(action)) {
             uri = intent.getData();
         } else if (Intent.ACTION_SEND.equals(action)) {
-            // The typed overload is required on Android 13+, where the untyped
-            // getParcelableExtra is deprecated and returns null.
-            uri = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+            // The typed overload only exists on Android 13+ (API 33); calling
+            // it on older phones crashes with NoSuchMethodError. minSdk is 24.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                uri = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+            } else {
+                @SuppressWarnings("deprecation")
+                Uri legacy = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                uri = legacy;
+            }
         }
         if (uri == null) return;
         // Ask for a persistable read grant so the file is still readable after
