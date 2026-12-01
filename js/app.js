@@ -153,23 +153,68 @@ const findAnnot = (p, id) => p && p.annots.find((a) => a.id === id);
 // ---------- undo / redo ----------
 const undoStack = [], redoStack = [];
 const snap = () => JSON.stringify({ pages: S.pages, settings: S.settings });
+
+// A form fill replaces a source's bytes, and those bytes are not in the pages
+// snapshot. Keep a reference to them (they are replaced, never mutated, so a
+// reference is all that is needed) alongside every undo entry.
+const snapSources = () => S.sources.map((s) => ({ id: s.id, bytes: s.bytes, hasForm: s.hasForm }));
+const entry = () => ({ state: snap(), sources: snapSources() });
+
+// Put back the bytes a snapshot holds. The document is re-parsed and version is
+// bumped, so the render cache and every rendered page refresh.
+async function restoreSources(saved) {
+  for (const item of saved) {
+    const s = srcById(item.id);
+    if (!s) continue;
+    if (s.bytes === item.bytes) { s.hasForm = item.hasForm; continue; }
+    closePdfjs(s.doc);
+    s.bytes = item.bytes;
+    s.hasForm = item.hasForm;
+    s.version++;
+    try { s.doc = await openPdfjs(item.bytes); }
+    catch (e) { console.warn('Could not reopen the source PDF', e); toast('Could not restore this PDF'); }
+  }
+}
+
 function checkpoint() {
-  undoStack.push(snap());
+  undoStack.push(entry());
   if (undoStack.length > 80) undoStack.shift();
   redoStack.length = 0;
   S.dirty = true;
   updateChrome();
 }
-function restore(json) {
-  const o = JSON.parse(json);
+async function restore(e) {
+  const o = JSON.parse(e.state);
   S.pages = o.pages; S.settings = o.settings;
   S.selected = null;
   S.pageSel = new Set([...S.pageSel].filter((id) => pageById(id)));
+  await restoreSources(e.sources);
   structureChanged();
   updateSelBar();
 }
-function undo() { if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); }
-function redo() { if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); }
+let restoring = false;
+async function runRestore(e, failMsg) {
+  if (restoring) return; // a source is being re-parsed; ignore a second click
+  restoring = true;
+  try { await restore(e); }
+  catch (err) { console.error(err); toast(failMsg); }
+  finally { restoring = false; }
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  const e = undoStack.pop();
+  redoStack.push(entry());
+  updateChrome();
+  runRestore(e, 'Could not undo that change');
+}
+function redo() {
+  if (!redoStack.length) return;
+  const e = redoStack.pop();
+  undoStack.push(entry());
+  updateChrome();
+  runRestore(e, 'Could not redo that change');
+}
 
 // ---------- images used in annotations ----------
 const imgEls = new Map();
@@ -1506,7 +1551,7 @@ async function openForms() {
   if (!entries.length) { toast('This form has no fields that can be filled here'); return; }
   const flat = h('input', { type: 'checkbox' });
   body.push(h('label', { class: 'check-row' }, flat, 'Lock answers (flatten) so they can\'t be changed'));
-  body.push(h('p', { class: 'note' }, 'Form changes are applied directly and can\'t be undone with the Undo button.'));
+  body.push(h('p', { class: 'note' }, 'Applying keeps the old file so Undo can put the answers back.'));
   openSheet({
     title: 'Fill form',
     body,
@@ -1516,6 +1561,9 @@ async function openForms() {
         label: 'Apply', cls: 'primary', onClick: async (c) => {
           c();
           await busy('Filling form…', async () => {
+            // One undo entry for the whole fill: it holds the previous bytes of
+            // every source it is about to replace.
+            checkpoint();
             for (const get of entries) { try { get(); } catch (e) { console.warn(e); } }
             for (let si = 0; si < srcs.length; si++) {
               const lib = libs[si];
@@ -1529,7 +1577,7 @@ async function openForms() {
             }
             S.dirty = true;
             structureChanged();
-            toast('Form updated');
+            toast('Form updated. Undo puts the answers back.');
           });
         },
       },
