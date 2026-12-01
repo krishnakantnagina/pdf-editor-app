@@ -18,6 +18,7 @@
   "scripts": {
     "start": "npx --yes serve -l 3000 .",
     "build:web": "node scripts/build-web.mjs",
+    "test:e2e": "playwright test",
     "android:sync": "npm run build:web && npx cap sync android",
     "android:open": "npx cap open android",
     "android:build": "npm run android:sync && cd android && ./gradlew assembleDebug"
@@ -30,6 +31,7 @@
     "@capacitor/share": "^8.0.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.6.2"
+    "@capacitor/cli": "^8.6.2",
+    "@playwright/test": "^1.56.0"
   }
 }
