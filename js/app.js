@@ -63,8 +63,8 @@ function blobToBase64(blob) {
 async function nativeShare(blob, name) {
   const { Filesystem, Share } = cap.Plugins;
   const { uri } = await Filesystem.writeFile({ path: name, data: await blobToBase64(blob), directory: 'CACHE' });
-  try { await Share.share({ title: name, files: [uri], dialogTitle: 'Save or share' }); }
-  catch (e) { if (!/cancel/i.test(e?.message || '')) throw e; }
+  try { await Share.share({ title: name, files: [uri], dialogTitle: 'Save or share' }); return true; }
+  catch (e) { if (!/cancel/i.test(e?.message || '')) throw e; return false; }
 }
 
 async function nativeSave(blob, name) {
@@ -74,9 +74,10 @@ async function nativeSave(blob, name) {
     if (perm.publicStorage !== 'granted' && (await Filesystem.requestPermissions()).publicStorage !== 'granted') throw new Error('denied');
     await Filesystem.writeFile({ path: `PDF Editor/${name}`, data: await blobToBase64(blob), directory: 'DOCUMENTS', recursive: true });
     toast(`Saved to Documents/PDF Editor/${name}`, 4000);
+    return true;
   } catch (e) {
     console.warn('Saving to Documents failed, opening share sheet instead', e);
-    await nativeShare(blob, name);
+    return nativeShare(blob, name);
   }
 }
 
@@ -88,18 +89,19 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+// true when the file reached the user (shared or saved), false when they cancelled.
 async function shareOrDownload(blob, name, preferShare) {
   if (isNative) {
-    try { await (preferShare ? nativeShare(blob, name) : nativeSave(blob, name)); }
-    catch (e) { toast(e?.message || 'Could not save the file'); }
-    return;
+    try { return !!(await (preferShare ? nativeShare(blob, name) : nativeSave(blob, name))); }
+    catch (e) { toast(e?.message || 'Could not save the file'); return false; }
   }
   const file = new File([blob], name, { type: blob.type });
   if (preferShare && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return; }
-    catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: name }); return true; }
+    catch (e) { if (e.name === 'AbortError') return false; }
   }
   download(blob, name);
+  return true;
 }
 
 // Simple concurrency limiter for heavy page renders
@@ -1565,7 +1567,7 @@ function openSave() {
     dismissSheet();
     const bytes = await busy('Saving PDF…', (set) => buildPdf(stateFor(), { onProgress: (i, n) => set(`Saving page ${Math.min(i + 1, n)} of ${n}…`) }));
     if (!bytes) return;
-    await shareOrDownload(new Blob([bytes], { type: 'application/pdf' }), fname, share);
+    if (!(await shareOrDownload(new Blob([bytes], { type: 'application/pdf' }), fname, share))) return;
     S.dirty = false;
     toast(`Saved ${fname} (${fmtSize(bytes.length)})`);
   };
