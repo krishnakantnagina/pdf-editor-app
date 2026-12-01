@@ -143,6 +143,7 @@ const S = {
   dirty: false,
   viewerStale: true,
   thumbsStale: true,
+  theme: 'system',   // 'system' | 'light' | 'dark'
 };
 
 const pageById = (id) => S.pages.find((p) => p.id === id);
@@ -346,6 +347,43 @@ async function closeDoc() {
   structureChanged(); updateSelBar();
   setView('home');
 }
+
+// ============================================================ theme
+// 'system' follows the OS (prefers-color-scheme); 'light' and 'dark' override it.
+const THEME_KEY = 'pdfeditor.theme';
+const THEMES = ['system', 'light', 'dark'];
+const prefersDark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+const themeMedia = window.matchMedia?.('(prefers-color-scheme: dark)');
+
+function loadTheme() {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return THEMES.includes(t) ? t : 'system';
+  } catch { return 'system'; }
+}
+
+function effectiveTheme(choice = S.theme) {
+  return choice === 'dark' || (choice === 'system' && prefersDark()) ? 'dark' : 'light';
+}
+
+function applyTheme(choice = S.theme) {
+  const dark = effectiveTheme(choice) === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  // Matches --bar / --bg so the browser UI and the splash do not flash the
+  // wrong colour on Android and iOS.
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0e0d0b' : '#1b1a17');
+  S.theme = choice;
+  document.querySelectorAll('.seg [data-theme-choice]').forEach((b) => b.classList.toggle('active', b.dataset.themeChoice === choice));
+}
+
+function setTheme(choice) {
+  S.theme = THEMES.includes(choice) ? choice : 'system';
+  try { localStorage.setItem(THEME_KEY, S.theme); } catch { /* storage full */ }
+  applyTheme(S.theme);
+}
+
+// Follow the OS live while the choice is System.
+themeMedia?.addEventListener?.('change', () => { if (S.theme === 'system') applyTheme('system'); });
 
 // ============================================================ chrome / views
 function updateChrome() {
@@ -1593,6 +1631,30 @@ function openSave() {
 }
 
 let installPrompt = null;
+
+function openAppearance() {
+  const seg = h('div', { class: 'seg' });
+  for (const [v, label] of [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]) {
+    seg.append(h('button', {
+      'data-theme-choice': v,
+      class: v === S.theme ? 'active' : '',
+      onclick: (e) => {
+        setTheme(v);
+        for (const b of seg.children) b.classList.remove('active');
+        e.currentTarget.classList.add('active');
+      },
+    }, label));
+  }
+  openSheet({
+    title: 'Appearance',
+    body: [
+      h('div', { class: 'field' }, 'Theme', seg),
+      h('p', { class: 'note' }, 'System follows your phone’s light or dark setting. The PDF pages stay white.'),
+    ],
+    buttons: [{ label: 'Done', cls: 'primary', onClick: (c) => c() }],
+  });
+}
+
 function openMenu() {
   const item = (label, fn) => h('button', { onclick: () => { dismissSheet(); fn(); } }, label);
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -1604,6 +1666,7 @@ function openMenu() {
       S.open && item('Save / share…', openSave),
       S.open && item('Document details…', openMeta),
       S.open && item('Close document', closeDoc),
+      item('Appearance…', openAppearance),
       installPrompt && item('Install app on this device', async () => { installPrompt.prompt(); installPrompt = null; }),
       !installPrompt && ios && item('Install on iPhone…', () => openSheet({
         title: 'Add to Home Screen',
@@ -1626,6 +1689,8 @@ function openMenu() {
 
 // ============================================================ wiring
 function init() {
+  S.theme = loadTheme();
+  applyTheme(S.theme);
   $('#btnMenu').innerHTML = icon('menu');
   $('#btnUndo').innerHTML = icon('undo');
   $('#btnRedo').innerHTML = icon('redo');
