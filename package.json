@@ -32,6 +32,6 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.3",
-    "@playwright/test": "^1.56.0"
+    "@playwright/test": "^1.66.1"
   }
 }
